@@ -1,0 +1,161 @@
+# Understanding HIC, CSI, and the 3D Force Vector
+
+## HIC — Head Injury Criterion
+
+### What is it?
+HIC is **the** global standard for predicting the likelihood of head injury during a crash. It was developed by the automotive safety industry and is mandated by **FMVSS 208** (Federal Motor Vehicle Safety Standard) in the US and **ECE R94/R95** in Europe.
+
+It captures a simple but powerful idea: **injury depends not just on how hard the impact is, but on how long the high forces last.**
+
+A short spike of 100g might be survivable. But 60g sustained for 30ms could be fatal. HIC captures this relationship.
+
+### How is it calculated?
+
+The formal definition:
+
+```
+HIC = max   { (t₂ - t₁) × [ 1/(t₂-t₁) × ∫ a(t) dt ]^2.5 }
+     t₁,t₂
+```
+
+In plain English:
+1. Take your acceleration-vs-time curve (the resultant G-force = √(X² + Y² + Z²))
+2. Pick every possible time window (t₁ to t₂)
+3. For each window, compute the **average acceleration** over that window
+4. Raise that average to the power of **2.5** (this heavily penalizes high accelerations)
+5. Multiply by the **duration** of the window (longer duration = worse)
+6. The **maximum** value across all windows is your HIC score
+
+### HIC-15 vs HIC-36
+
+| Metric | Max Window | FMVSS Threshold | Meaning |
+|--------|-----------|-----------------|---------|
+| **HIC-15** | 15 milliseconds | ≤ **700** | Worst-case injury potential in any 15ms window |
+| **HIC-36** | 36 milliseconds | ≤ **1000** | Worst-case injury potential in any 36ms window |
+
+- **HIC-15** is stricter — it looks at shorter windows, so it catches sharp, brief spikes
+- **HIC-36** is more lenient on the threshold but covers longer sustained forces
+
+### Your numbers: HIC-15 = 143, HIC-36 = 159
+
+Both say **✓ PASS**:
+- 143 is well below the 700 threshold → the 15ms peak loading is within safe limits
+- 159 is well below 1000 → even over longer 36ms windows, forces stayed manageable
+
+> **What this means physically**: At no point during the crash did the occupant's chest experience a combination of force magnitude and duration that would predict a serious head injury (if the sensor were on the head). Since your sensor is on the **chest**, these numbers are a rough proxy — the actual head HIC would depend on neck dynamics, but the chest values give a useful reference.
+
+### The 2.5 exponent — why?
+
+The exponent 2.5 comes from the **Wayne State Tolerance Curve**, developed from cadaver and animal testing in the 1960s. It was found empirically that the relationship between tolerable acceleration and time follows roughly a power law with exponent 2.5. This means:
+- Doubling the acceleration makes HIC go up by **2^2.5 = 5.66x** (not just 2x)
+- High-g spikes are punished dramatically more than moderate sustained forces
+
+---
+
+## CSI — Chest Severity Index
+
+### What is it?
+CSI is specifically designed for **chest-mounted** accelerometers (exactly your setup!). While HIC was designed for head injury, CSI measures the severity of **thoracic (chest) loading** — the risk of rib fractures, lung contusion, and cardiac injury.
+
+### How is it calculated?
+
+```
+CSI = ∫ a(t)^2.5 dt
+```
+
+Over the entire impact duration (the period where total G > 15g threshold).
+
+In plain English:
+1. Take the resultant acceleration during the impact
+2. At every time step, raise the acceleration to the power of 2.5
+3. Sum (integrate) all those values over the impact duration
+4. That total is your CSI
+
+### Key difference from HIC:
+- **HIC** searches for the **worst single window** (max over all intervals)
+- **CSI** is a **cumulative total** over the entire impact (integral, not max)
+
+This means CSI captures the **total energy absorbed** by the chest, while HIC captures the **worst momentary spike**.
+
+### FMVSS threshold: CSI ≤ 1000
+
+### Your number: CSI = 556
+
+**✓ PASS** — well below 1000. The total chest loading accumulated during the entire impact event was within survivable limits.
+
+> **What this means physically**: The occupant's chest absorbed a total impulse that falls within the range where serious thoracic injury (AIS 3+) is unlikely. Values above 1000 correlate with a high probability of severe rib fractures and internal organ damage.
+
+---
+
+## How These Numbers Come From Your Data
+
+Here's the exact pipeline from raw CSV → numbers on screen:
+
+```
+CrashData.csv (55,665 samples at 3,200 Hz)
+    │
+    ▼
+Parse CSV → Raw X, Y, Z columns (in g-units)
+    │
+    ▼
+Clamp to ±200g hardware limits
+    │
+    ▼
+Apply 15-sample rolling mean (smoothing)
+    │
+    ▼
+Compute Total G = √(X² + Y² + Z²) at each sample
+    │
+    ▼
+┌─────────────────────────────────────────────────┐
+│  HIC-15: Scan all windows ≤ 48 samples (15ms)  │
+│  HIC-36: Scan all windows ≤ 116 samples (36ms) │
+│  CSI: Integrate a^2.5 where Total G > 15g      │
+└─────────────────────────────────────────────────┘
+    │
+    ▼
+Display on dashboard with FMVSS pass/fail badges
+```
+
+At 3,200 Hz sampling rate:
+- 1 sample = 0.3125 ms
+- 15 ms = 48 samples
+- 36 ms ≈ 116 samples
+
+The HIC computation uses a **prefix sum** optimization so it can efficiently scan millions of window combinations without slowing down.
+
+---
+
+## The 3D Force Vector Trajectory
+
+### What it shows
+Each **dot** represents the force vector at one moment in time. The three axes are:
+- **X (horizontal)** = Lateral force (left/right on the body)
+- **Y (depth)** = Vertical force (toward head/feet)  
+- **Z (vertical in plot)** = Anterior-posterior force (out of / into the chest)
+
+### How to read it
+
+**The cluster of blue dots near the origin (0,0,3)**: This is the **baseline** — when the occupant is just sitting still. The Z value ~3g is from **gravity** pulling on the sensor (since it's mounted flat on the chest, gravity registers on the Z-axis).
+
+**Scattered dots spreading outward**: These are the **impact events**. The further a dot is from the cluster, the more extreme the force at that instant.
+
+**Color coding**:
+- 🔵 **Blue** = low G-force (baseline, gentle motion)
+- 🟡 **Amber/Gold** = moderate G-force (transitional moments)  
+- 🔴 **Red** = high G-force (peak impact — the worst moments)
+
+### What your plot tells you
+
+1. **The tight blue cluster** = most of the recording is calm (pre/post impact baseline)
+2. **The red outlier dot** at the top (Z ≈ 70) = the single worst moment — a massive anterior-posterior force pushing outward from the chest (or the body being slammed forward)
+3. **The amber dots** scattered at moderate distances = secondary impacts and rebounds
+4. **The trajectory shape** = forces were primarily along Z (chest in/out) and X (lateral), with less Y (vertical) movement — suggesting a **frontal or angled frontal impact** rather than a rollover
+
+### What makes it useful
+- In a **pure frontal crash**, you'd see dots spread mainly along the Z axis
+- In a **side impact**, dots would spread along X
+- In a **rollover**, dots would be scattered equally in all directions
+- Your data shows **Z-dominant with significant X** → likely a **frontal impact with some lateral component** (angled collision or offset frontal)
+
+The 3D plot gives you a single visual that summarizes the **directionality** of the entire crash event — something the 2D time-series charts can't show as intuitively.

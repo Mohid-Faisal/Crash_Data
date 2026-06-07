@@ -1,0 +1,42 @@
+# Understanding FFT (Frequency Analysis)
+
+## What is FFT?
+FFT stands for **Fast Fourier Transform**. It is a mathematical algorithm that takes a signal recorded over time (like your crash accelerometer data) and breaks it down into its **frequency components**.
+
+Think of it like a musical chord: if you play a C major chord on a piano, the time-series data is a messy, complex waveform. The FFT separates that complex waveform and tells you exactly which notes (frequencies) are being played (C, E, G) and how loud each one is (magnitude).
+
+## Why use FFT for Crash Data?
+While the time-series charts (Force vs. Time) tell you **when** the impact happened and **how hard** it was, the FFT chart (Magnitude vs. Frequency) tells you **what kind of structural vibrations** occurred.
+
+In automotive safety testing, FFT is critical for several reasons:
+
+1. **Filtering out noise:** Sensors pick up high-frequency noise (e.g., engine vibrations, sensor ringing). FFT helps engineers identify which frequencies are actual crash forces (usually low frequencies, 0-200 Hz) and which are just noise (often >500 Hz).
+2. **Identifying structural resonance:** Every car chassis has natural frequencies where it likes to vibrate. If the FFT shows a huge spike at 50 Hz on the Z-axis, it means the car's structure was "ringing" at 50 Hz during the crash.
+3. **Sensor mounting issues:** If the sensor isn't mounted perfectly tight, the bracket itself might vibrate. FFT can reveal a specific high-frequency spike indicating a loose mount rather than actual crash data.
+
+## How to Read Your FFT Chart
+
+- **X-Axis (Frequency in Hz):** The horizontal axis is logarithmic, showing frequencies from 0 Hz up to half your sampling rate (Nyquist frequency, 1,600 Hz for your 3,200 Hz setup).
+  - **Low frequencies (0-150 Hz):** This is where the actual "crash pulse" lives. The gross movement of the vehicle and occupant happens here.
+  - **Mid frequencies (150-500 Hz):** Structural vibrations and sheet metal ringing.
+  - **High frequencies (>500 Hz):** Sensor noise, high-frequency shock waves, or mounting bracket vibrations.
+- **Y-Axis (Magnitude):** The vertical axis shows how much energy the crash signal contained at that specific frequency. A tall peak means that frequency was very dominant in the crash.
+- **Lines (X, Y, Z):** You have three colored lines, one for each axis.
+
+### What to Look For
+* **The "Main Pulse":** You should see the highest magnitudes clustered on the far left side of the chart (below 100 Hz). This represents the massive, low-frequency shove of the crash itself.
+* **Axis Differences:** If the Z-axis line (chest outward) is much higher across all low frequencies than the X and Y lines, it confirms a dominant frontal crash pulse.
+* **Sharp Spikes (Resonance):** If you see a very sharp, narrow spike at a specific frequency (e.g., 400 Hz), it usually means some physical part of the system was vibrating like a tuning fork at that exact pitch.
+
+## How is the FFT Calculated in this Dashboard?
+
+In your `processData.ts` file, the FFT is computed entirely in the browser using a highly optimized algorithm:
+
+1. **Downsampling:** The raw signal (55,000+ points at 3,200 Hz) is first downsampled to roughly 8,192 points. This dramatically speeds up processing while keeping enough resolution to analyze frequencies up to 1,600 Hz (the Nyquist limit).
+2. **Hanning Window Application:** Before running the math, the data is multiplied by a "Hanning window." This gently tapers the edges of the data to zero. Without this, the sudden cutoffs at the start and end of the recording would create artificial "leaks" (fake high frequencies) in the results.
+3. **Zero-Padding to Power of 2:** The algorithm we use (Radix-2 Cooley-Tukey) requires the number of data points to be a power of 2 (e.g., 8192). We pad the data array with zeros to match this size.
+4. **Cooley-Tukey Radix-2 Algorithm:** This is the core engine. It breaks the massive dataset into pairs of points, applying complex numbers (sine and cosine waves) to figure out how strongly each frequency is present.
+5. **Magnitude Calculation:** The algorithm spits out complex numbers (real and imaginary parts). We calculate the actual "Magnitude" (the Y-axis on your chart) by finding the hypotenuse: `Magnitude = √(Real² + Imaginary²)`.
+
+## Summary
+The time-domain plots show you the **"story"** of the crash as it unfolded second by second. The FFT plot shows you the **"acoustic signature"** or the **"DNA"** of the crash vibrations, helping engineers tune vehicle structures and filter data properly.
